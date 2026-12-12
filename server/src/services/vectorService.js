@@ -68,6 +68,11 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
       });
 
       if (!error && data && data.length > 0) {
+        console.info('[VectorService] Supabase RPC matches', {
+          matchCount: data.length,
+          topSimilarity: Number(Math.max(...data.map((item) => item.similarity || 0)).toFixed(4)),
+          threshold
+        });
         // Fetch document titles & categories for sources
         const docIds = [...new Set(data.map(item => item.document_id))];
         const { data: docs } = await supabase
@@ -98,6 +103,11 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
 
         return filteredResults.slice(0, topK);
       }
+      if (!error) {
+        console.info('[VectorService] Supabase RPC returned no matches above threshold', {
+          threshold
+        });
+      }
     } catch (err) {
       console.warn('[VectorService] Supabase RPC match error, using fallback:', err.message);
     }
@@ -115,6 +125,8 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
   const docMap = new Map((docs || []).map(d => [d.id, d]));
 
   const scored = [];
+  let eligibleChunkCount = 0;
+  let topSimilarity = null;
   for (const chunk of allChunks) {
     if (!chunk.embedding || chunk.embedding.length === 0) continue;
     const doc = docMap.get(chunk.document_id) || {};
@@ -124,6 +136,8 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
     }
 
     const sim = cosineSimilarity(questionEmbedding, chunk.embedding);
+    eligibleChunkCount += 1;
+    topSimilarity = topSimilarity === null ? sim : Math.max(topSimilarity, sim);
     
     if (sim >= threshold) {
       scored.push({
@@ -139,6 +153,14 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
       });
     }
   }
+
+  console.info('[VectorService] Fallback similarity scan', {
+    storage: isSupabaseConfigured() ? 'supabase' : 'memory',
+    eligibleChunkCount,
+    matchedChunkCount: scored.length,
+    topSimilarity: topSimilarity === null ? null : Number(topSimilarity.toFixed(4)),
+    threshold
+  });
 
   // Sort descending by similarity score
   scored.sort((a, b) => b.similarity - a.similarity);
