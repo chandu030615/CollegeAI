@@ -32,6 +32,15 @@ const processQuestion = async (question, onToken = null, categoryFilter = null) 
     categoryFilter
   );
 
+  console.info('[RAG] Retrieval completed', {
+    candidateCount: initialChunks.length,
+    topSimilarity: initialChunks.length
+      ? Number(Math.max(...initialChunks.map((chunk) => chunk.similarity || 0)).toFixed(4))
+      : null,
+    threshold: env.relevanceThreshold,
+    categoryFilter: categoryFilter || 'All'
+  });
+
   // 3. Apply Hybrid Keyword + RRF Re-ranking stage
   const relevantChunks = rerankService.rerankChunks(cleanQuestion, initialChunks).slice(0, env.topK);
 
@@ -53,6 +62,16 @@ const processQuestion = async (question, onToken = null, categoryFilter = null) 
 
   // 5. Generate answer grounded in context (with optional streaming callback)
   const answer = await llmService.generateAnswer(cleanQuestion, relevantChunks, onToken);
+  const answerIsFallback = /I could not find sufficient information/i.test(answer);
+
+  console.info('[RAG] Answer selection completed', {
+    rerankedCount: relevantChunks.length,
+    sourceCount: sources.length,
+    topSourceSimilarity: sources.length
+      ? Math.max(...sources.map((source) => source.relevanceScore))
+      : null,
+    answerIsFallback
+  });
 
   return {
     answer,

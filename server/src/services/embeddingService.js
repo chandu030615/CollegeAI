@@ -24,6 +24,11 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
         env.geminiApiKey
       );
       if (response && response.embedding && Array.isArray(response.embedding.values)) {
+        console.info('[EmbeddingService] Embedding generated', {
+          provider: 'gemini',
+          taskType,
+          dimensions: response.embedding.values.length
+        });
         return response.embedding.values;
       }
       throw new Error('Invalid Gemini embedding response format');
@@ -38,6 +43,11 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
     try {
       const response = await fetchOpenAIEmbedding(cleanText, apiKey);
       if (response && response.data && response.data[0] && response.data[0].embedding) {
+        console.info('[EmbeddingService] Embedding generated', {
+          provider: 'openai',
+          taskType,
+          dimensions: response.data[0].embedding.length
+        });
         return response.data[0].embedding;
       }
     } catch (err) {
@@ -46,6 +56,11 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
   }
 
   // 2. Local Deterministic Hashing Vector Fallback (1536 dimensions)
+  console.info('[EmbeddingService] Embedding generated', {
+    provider: 'deterministic-fallback',
+    taskType,
+    dimensions: 1536
+  });
   return generateDeterministicVector(cleanText, 1536);
 };
 
