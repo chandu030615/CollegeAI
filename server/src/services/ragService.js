@@ -19,7 +19,10 @@ const processQuestion = async (question, onToken = null, categoryFilter = null) 
   const cleanQuestion = question.trim();
 
   // 1. Generate embedding for user question
-  const questionEmbedding = await embeddingService.generateEmbedding(cleanQuestion);
+  const questionEmbedding = await embeddingService.generateEmbedding(
+    cleanQuestion,
+    'RETRIEVAL_QUERY'
+  );
 
   // 2. Perform vector search in pgvector database with category filter if specified
   const initialChunks = await vectorService.searchSimilarChunks(

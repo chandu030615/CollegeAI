@@ -6,13 +6,32 @@ const https = require('https');
  * @param {string} text - Text to embed
  * @returns {Promise<Array<number>>} Vector array of numbers
  */
-const generateEmbedding = async (text) => {
+const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
   if (!text || typeof text !== 'string') {
     return new Array(1536).fill(0);
   }
 
   const cleanText = text.replace(/\n/g, ' ').trim();
   const apiKey = env.embeddingApiKey || env.llmApiKey;
+
+  // Prefer Gemini when configured. Both document and query vectors must
+  // come from the same model and use the same output dimensionality.
+  if (env.geminiApiKey) {
+    try {
+      const response = await fetchGeminiEmbedding(
+        cleanText,
+        taskType,
+        env.geminiApiKey
+      );
+      if (response && response.embedding && Array.isArray(response.embedding.values)) {
+        return response.embedding.values;
+      }
+      throw new Error('Invalid Gemini embedding response format');
+    } catch (err) {
+      console.warn('[EmbeddingService] Gemini embedding request failed:', err.message);
+      throw new Error('Gemini embeddings are unavailable. Check the Gemini API key, billing, and Render logs.');
+    }
+  }
 
   // 1. Try OpenAI Embedding API if key is present
   if (apiKey && apiKey.startsWith('sk-')) {
@@ -28,6 +47,54 @@ const generateEmbedding = async (text) => {
 
   // 2. Local Deterministic Hashing Vector Fallback (1536 dimensions)
   return generateDeterministicVector(cleanText, 1536);
+};
+
+/**
+ * Calls Gemini's embedding endpoint using the database's 1536-dimension
+ * vector shape. taskType distinguishes document text from search queries.
+ */
+const fetchGeminiEmbedding = (text, taskType, apiKey) => {
+  return new Promise((resolve, reject) => {
+    const postData = JSON.stringify({
+      content: {
+        parts: [{ text }]
+      },
+      taskType,
+      outputDimensionality: 1536
+    });
+
+    const options = {
+      hostname: 'generativelanguage.googleapis.com',
+      port: 443,
+      path: '/v1beta/models/gemini-embedding-001:embedContent',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'Content-Length': Buffer.byteLength(postData)
+      }
+    };
+
+    const req = https.request(options, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          try {
+            resolve(JSON.parse(body));
+          } catch (error) {
+            reject(error);
+          }
+        } else {
+          reject(new Error(`Status ${res.statusCode}: ${body}`));
+        }
+      });
+    });
+
+    req.on('error', reject);
+    req.write(postData);
+    req.end();
+  });
 };
 
 /**

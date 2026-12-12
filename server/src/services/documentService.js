@@ -80,7 +80,10 @@ const createAndProcessDocument = async ({ file, title, category = 'General', upl
     // 3. Generate Embeddings & Prepare Chunk Records
     const chunksToStore = [];
     for (const chunkObj of chunkObjects) {
-      const embedding = await embeddingService.generateEmbedding(chunkObj.content);
+      const embedding = await embeddingService.generateEmbedding(
+        chunkObj.content,
+        'RETRIEVAL_DOCUMENT'
+      );
       chunksToStore.push({
         documentId,
         content: chunkObj.content,
