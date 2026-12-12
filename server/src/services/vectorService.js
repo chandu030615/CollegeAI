@@ -104,9 +104,51 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
         return filteredResults.slice(0, topK);
       }
       if (!error) {
-        console.info('[VectorService] Supabase RPC returned no matches above threshold', {
-          threshold
+        const { data: nearestData, error: nearestError } = await supabase.rpc('match_document_chunks', {
+          query_embedding: questionEmbedding,
+          match_threshold: -1,
+          match_count: Math.max(topK * 2, 10)
         });
+
+        console.info('[VectorService] Supabase nearest-neighbor diagnostic', {
+          nearestCount: nearestError ? null : (nearestData || []).length,
+          topSimilarity: !nearestError && nearestData && nearestData.length
+            ? Number(Math.max(...nearestData.map((item) => item.similarity || 0)).toFixed(4))
+            : null,
+          threshold,
+          diagnosticError: nearestError ? nearestError.code || 'RPC_ERROR' : null
+        });
+
+        // If the nearest-neighbor query succeeded, its rows also let the local
+        // fallback calculate and filter similarities without refetching later.
+        if (!nearestError && nearestData) {
+          const docIds = [...new Set(nearestData.map((item) => item.document_id))];
+          const { data: docs } = await supabase
+            .from('documents')
+            .select('id, title, category')
+            .in('id', docIds);
+          const docMap = new Map((docs || []).map((doc) => [doc.id, doc]));
+          const results = nearestData
+            .filter((item) => item.similarity >= threshold)
+            .map((item) => {
+              const doc = docMap.get(item.document_id) || {};
+              return {
+                id: item.id,
+                documentId: item.document_id,
+                content: item.content,
+                pageNumber: item.page_number,
+                chunkIndex: item.chunk_index,
+                similarity: item.similarity,
+                metadata: item.metadata || {},
+                documentTitle: doc.title || 'College Document',
+                category: doc.category || 'General'
+              };
+            });
+          const filteredResults = categoryFilter && categoryFilter !== 'All'
+            ? results.filter((result) => result.category.toLowerCase() === categoryFilter.toLowerCase())
+            : results;
+          return filteredResults.slice(0, topK);
+        }
       }
     } catch (err) {
       console.warn('[VectorService] Supabase RPC match error, using fallback:', err.message);
@@ -128,14 +170,15 @@ const searchSimilarChunks = async (questionEmbedding, topK = env.topK, threshold
   let eligibleChunkCount = 0;
   let topSimilarity = null;
   for (const chunk of allChunks) {
-    if (!chunk.embedding || chunk.embedding.length === 0) continue;
+    const chunkEmbedding = parseVector(chunk.embedding);
+    if (!chunkEmbedding || chunkEmbedding.length === 0) continue;
     const doc = docMap.get(chunk.document_id) || {};
     
     if (categoryFilter && categoryFilter !== 'All' && doc.category && doc.category.toLowerCase() !== categoryFilter.toLowerCase()) {
       continue;
     }
 
-    const sim = cosineSimilarity(questionEmbedding, chunk.embedding);
+    const sim = cosineSimilarity(questionEmbedding, chunkEmbedding);
     eligibleChunkCount += 1;
     topSimilarity = topSimilarity === null ? sim : Math.max(topSimilarity, sim);
     
@@ -196,6 +239,18 @@ function cosineSimilarity(v1, v2) {
 
   if (normA === 0 || normB === 0) return 0;
   return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+function parseVector(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string') return null;
+
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(Number) : null;
+  } catch {
+    return null;
+  }
 }
 
 module.exports = {
