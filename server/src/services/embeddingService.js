@@ -13,6 +13,15 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
 
   const cleanText = text.replace(/\n/g, ' ').trim();
   const apiKey = env.embeddingApiKey || env.llmApiKey;
+  const logEmbedding = (provider, values) => {
+    const norm = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+    console.info('[EmbeddingService] Embedding generated', {
+      provider,
+      taskType,
+      dimensions: values.length,
+      vectorNorm: Number(norm.toFixed(6))
+    });
+  };
 
   // Prefer Gemini when configured. Both document and query vectors must
   // come from the same model and use the same output dimensionality.
@@ -24,11 +33,7 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
         env.geminiApiKey
       );
       if (response && response.embedding && Array.isArray(response.embedding.values)) {
-        console.info('[EmbeddingService] Embedding generated', {
-          provider: 'gemini',
-          taskType,
-          dimensions: response.embedding.values.length
-        });
+        logEmbedding('gemini', response.embedding.values);
         return response.embedding.values;
       }
       throw new Error('Invalid Gemini embedding response format');
@@ -43,11 +48,7 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
     try {
       const response = await fetchOpenAIEmbedding(cleanText, apiKey);
       if (response && response.data && response.data[0] && response.data[0].embedding) {
-        console.info('[EmbeddingService] Embedding generated', {
-          provider: 'openai',
-          taskType,
-          dimensions: response.data[0].embedding.length
-        });
+        logEmbedding('openai', response.data[0].embedding);
         return response.data[0].embedding;
       }
     } catch (err) {
@@ -56,12 +57,9 @@ const generateEmbedding = async (text, taskType = 'RETRIEVAL_DOCUMENT') => {
   }
 
   // 2. Local Deterministic Hashing Vector Fallback (1536 dimensions)
-  console.info('[EmbeddingService] Embedding generated', {
-    provider: 'deterministic-fallback',
-    taskType,
-    dimensions: 1536
-  });
-  return generateDeterministicVector(cleanText, 1536);
+  const fallbackEmbedding = generateDeterministicVector(cleanText, 1536);
+  logEmbedding('deterministic-fallback', fallbackEmbedding);
+  return fallbackEmbedding;
 };
 
 /**
