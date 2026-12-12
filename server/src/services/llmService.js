@@ -444,7 +444,9 @@ function selectBestChunk(question, chunks) {
   );
 
   const asksPenalty = isPenaltyQuestion(question);
-  const asksAmount = isAmountQuestion(question);
+  // A deadline question can contain "what is the fee" but still asks
+  // for a date. Keep amount-only safeguards from overriding that intent.
+  const asksAmount = !dateQuestion && isAmountQuestion(question);
   const asksMenu = isMenuQuestion(question);
 
   const scored = chunks.map((chunk, index) => {
@@ -570,8 +572,11 @@ function selectBestChunk(question, chunks) {
   // ==========================================================
 
   if (dateQuestion) {
-    const datedChunks = scored.filter(
-      (item) => item.hasExactDate
+    const datedChunks = scored.filter((item) =>
+      item.hasExactDate &&
+      // Avoid answering a payment deadline with an unrelated dated item
+      // (for example, a scholarship application deadline).
+      (!paymentQuestion || item.hasPaymentKeyword)
     );
 
     if (datedChunks.length > 0) {
@@ -590,6 +595,10 @@ function selectBestChunk(question, chunks) {
 
       return datedChunks[0].chunk;
     }
+
+    // Do not fall through to a generic high-similarity chunk for a date
+    // question; without a matching date/topic, abstain instead.
+    return null;
   }
 
   // ==========================================================
@@ -700,7 +709,9 @@ function selectAnswerSentences(question, content) {
 
   const dateQuestion = isDateQuestion(question);
   const asksPenalty = isPenaltyQuestion(question);
-  const asksAmount = isAmountQuestion(question);
+  // Date/deadline intent takes precedence over amount wording such as
+  // "What is the fee payment deadline?".
+  const asksAmount = !dateQuestion && isAmountQuestion(question);
   const asksMenu = isMenuQuestion(question);
 
   const candidates = extractCandidates(content);

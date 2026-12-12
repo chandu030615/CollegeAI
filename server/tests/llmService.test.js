@@ -36,3 +36,32 @@ test('fallback cites the chunk most relevant to the question', async () => {
   assert.match(answer, /10:00 PM/);
   assert.match(answer, /\[Source: Hostel Rules, p\. 7\]/);
 });
+
+test('fee payment deadline wording returns the payment date, not a fee amount fallback', async () => {
+  const answer = await generateAnswer('What is the fee payment deadline for this semester?', [
+    {
+      content: 'Students must pay the semester fee by August 18, 2026. A late payment charge of INR 500 applies after August 20, 2026.',
+      documentTitle: 'CollegeAI Demo Academic Guide',
+      pageNumber: 1,
+      similarity: 0.52
+    }
+  ]);
+
+  assert.match(answer, /August 18, 2026/);
+  assert.doesNotMatch(answer, /could not find sufficient information/i);
+  assert.match(answer, /\[Source: CollegeAI Demo Academic Guide, p\. 1\]/);
+});
+
+test('payment date question does not use an unrelated scholarship deadline', async () => {
+  const answer = await generateAnswer('When must students pay the semester fee?', [
+    {
+      content: 'Applications for the Campus Merit Award must be submitted by September 5, 2026.',
+      documentTitle: 'CollegeAI Demo Academic Guide',
+      pageNumber: 2,
+      similarity: 0.12
+    }
+  ]);
+
+  assert.match(answer, /could not find sufficient information/i);
+  assert.doesNotMatch(answer, /September 5, 2026/);
+});
